@@ -29,7 +29,7 @@ jobs:
           export SUBARCH=arm64
           export PATH="$(pwd)/../clang/bin:$(pwd)/../gcc64/bin:$(pwd)/../gcc32/bin:$PATH"
           make O=out ARCH=arm64 exynos8895-dreamlte_defconfig
-          make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- Image.gz-dtb
+          make -j$(nproc) O=out ARCH=arm64 CC=clang LLVM_IAS=0 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- Image.gz-dtb
 
       - name: Упаковка в прошиваемый архив AnyKernel3
         run: |
