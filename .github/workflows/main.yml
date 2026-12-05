@@ -15,7 +15,7 @@ jobs:
       - name: Загрузка исходников ядра (Android 16), компилятора и AnyKernel3
         run: |
           GH="https://github.com"
-          git clone --depth=1 "${GH}/acroreiser/android_kernel_samsung_universal8895.git" -b lineage-23.2 kernel
+          git clone --depth=1 --recurse-submodules "${GH}/acroreiser/android_kernel_samsung_universal8895.git" -b lineage-23.2 kernel
           git clone --depth=1 "${GH}/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git" -b lineage-19.1 gcc64
           git clone --depth=1 "${GH}/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git" -b lineage-19.1 gcc32
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
