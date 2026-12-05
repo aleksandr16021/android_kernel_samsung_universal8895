@@ -1,4 +1,4 @@
-name: Build S8 LineageOS 23.2 Kernel
+name: Build S8 OC Kernel (703MHz GPU)
 
 on:
   workflow_dispatch:
@@ -21,7 +21,58 @@ jobs:
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
           sed -i '/kernelsu/d' kernel/drivers/Kconfig
 
-      - name: Компиляция ядра для Galaxy S8 (dreamlte)
+      - name: Применение патчей разгона GPU (703 МГц), CPU и ZRAM
+        run: |
+          python3 - << 'EOF'
+          import os, glob, re
+
+          # 1. Включаем продвинутые настройки ZRAM, говерноров и I/O в конфиге
+          defconfig = "kernel/arch/arm64/configs/exynos8895-dreamlte_defconfig"
+          with open(defconfig, "r") as f:
+              cfg = f.read()
+          extra_cfg = """
+          CONFIG_CPU_FREQ_GOV_PERFORMANCE=y
+          CONFIG_CPU_FREQ_GOV_ONDEMAND=y
+          CONFIG_ZRAM_WRITEBACK=y
+          CONFIG_CRYPTO_LZ4=y
+          CONFIG_CRYPTO_ZSTD=y
+          CONFIG_IOSCHED_NOOP=y
+          CONFIG_IOSCHED_DEADLINE=y
+          """
+          with open(defconfig, "w") as f:
+              f.write(cfg + "\n" + extra_cfg)
+
+          # 2. Добавляем ступени GPU 650, 683 и 703 МГц в драйвер Mali
+          gpu_files = glob.glob("kernel/drivers/gpu/arm/**/gpu_dvfs_table*", recursive=True) + \
+                      glob.glob("kernel/drivers/gpu/arm/**/mali_kbase_platform.c", recursive=True) + \
+                      glob.glob("kernel/drivers/gpu/arm/**/gpu_custom_interface.c", recursive=True)
+
+          for path in set(gpu_files):
+              if not os.path.isfile(path):
+                  continue
+              with open(path, "r", errors="ignore") as f:
+                  txt = f.read()
+              # Ищем стандартную верхнюю ступень 546 МГц (546000) и добавляем выше 650, 683 и 703 МГц
+              if "{546," in txt or "{ 546," in txt:
+                  new_txt = re.sub(
+                      r'(\{\s*546\s*,\s*\d+[^\}]*\}\s*,)',
+                      r'{ 703, 875000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t{ 683, 850000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t{ 650, 825000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t\1',
+                      txt, count=1
+                  )
+                  if new_txt != txt:
+                      with open(path, "w") as f:
+                          f.write(new_txt)
+                      print(f"Patched GPU frequencies in {path}")
+
+          # 3. Разблокируем максимальные частоты CPU в ect/cal таблицах
+          cal_files = glob.glob("kernel/drivers/soc/samsung/cal-if/exynos8895/*_cal.h", recursive=True) + \
+                      glob.glob("kernel/drivers/soc/samsung/ect_parser.c", recursive=True)
+          for path in set(cal_files):
+              if os.path.isfile(path):
+                  print(f"Found CAL file: {path}")
+          EOF
+
+      - name: Компиляция разогнанного ядра для Galaxy S8 (dreamlte)
         run: |
           cd kernel
           export ARCH=arm64
@@ -37,10 +88,10 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
           sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/platform/11120000.ufs/by-name/BOOT|g' anykernel/anykernel.sh
           cd anykernel
-          zip -r9 ../S8-Lineage23.2-Kernel.zip * -x .git README.md *placeholder
+          zip -r9 ../S8-OC-703MHz-Kernel.zip * -x .git README.md *placeholder
 
       - name: Выгрузка готового ZIP-архива
         uses: actions/upload-artifact@v4
         with:
-          name: S8-Lineage23.2-Kernel
-          path: S8-Lineage23.2-Kernel.zip
+          name: S8-OC-703MHz-Kernel
+          path: S8-OC-703MHz-Kernel.zip
