@@ -21,7 +21,8 @@ jobs:
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
           cd kernel
           rm -rf KernelSU drivers/kernelsu
-          curl -LSs "https://githubusercontent.com" | bash -s v0.9.5
+          git clone --depth=1 "${GH}/tiann/KernelSU.git" -b v0.9.5 KernelSU
+          ln -sf ../KernelSU/kernel drivers/kernelsu
 
       - name: Компиляция ядра для Galaxy S8 (dreamlte)
         run: |
