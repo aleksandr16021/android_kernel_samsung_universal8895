@@ -21,6 +21,7 @@ jobs:
           git clone --depth=1 "${GH}/ZyCromerZ/Clang.git" -b 17.0.0-20230725-release clang || git clone --depth=1 "${GH}/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r487747c.git" clang
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
           sed -i '/kernelsu/d' kernel/drivers/Kconfig
+          sed -i 's/cmd_vdsosym =/cmd_vdsosym =/g; s/$(CC)/$(CC) -no-integrated-as/g' kernel/arch/arm64/kernel/vdso/Makefile
 
       - name: Компиляция ядра для Galaxy S8 (dreamlte)
         run: |
@@ -29,7 +30,7 @@ jobs:
           export SUBARCH=arm64
           export PATH="$(pwd)/../clang/bin:$(pwd)/../gcc64/bin:$(pwd)/../gcc32/bin:$PATH"
           make O=out ARCH=arm64 exynos8895-dreamlte_defconfig
-          make -j$(nproc) O=out ARCH=arm64 CC=clang LLVM_IAS=0 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- Image.gz-dtb
+          make -j$(nproc) O=out ARCH=arm64 CC="clang -no-integrated-as" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- Image.gz-dtb
 
       - name: Упаковка в прошиваемый архив AnyKernel3
         run: |
