@@ -1,4 +1,4 @@
-name: Build S8 OC Kernel (703MHz GPU)
+name: Build S8 Full OC Kernel (CPU 2.46GHz + GPU 703MHz)
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
           sed -i '/kernelsu/d' kernel/drivers/Kconfig
 
-      - name: Применение патчей разгона GPU (703 МГц), CPU и ZRAM
+      - name: Применение патчей разгона CPU (2.46 / 1.85 ГГц), GPU (703 МГц) и ZRAM
         run: |
           python3 - << 'EOF'
           import os, glob, re
@@ -52,7 +52,6 @@ jobs:
                   continue
               with open(path, "r", errors="ignore") as f:
                   txt = f.read()
-              # Ищем стандартную верхнюю ступень 546 МГц (546000) и добавляем выше 650, 683 и 703 МГц
               if "{546," in txt or "{ 546," in txt:
                   new_txt = re.sub(
                       r'(\{\s*546\s*,\s*\d+[^\}]*\}\s*,)',
@@ -64,12 +63,34 @@ jobs:
                           f.write(new_txt)
                       print(f"Patched GPU frequencies in {path}")
 
-          # 3. Разблокируем максимальные частоты CPU в ect/cal таблицах
-          cal_files = glob.glob("kernel/drivers/soc/samsung/cal-if/exynos8895/*_cal.h", recursive=True) + \
+          # 3. Разгон больших (2.46 ГГц) и малых (1.85 ГГц) ядер CPU в драйвере частоты Exynos
+          cpu_files = glob.glob("kernel/drivers/cpufreq/exynos-acme.c", recursive=True) + \
+                      glob.glob("kernel/drivers/soc/samsung/cal-if/*.c", recursive=True) + \
                       glob.glob("kernel/drivers/soc/samsung/ect_parser.c", recursive=True)
-          for path in set(cal_files):
-              if os.path.isfile(path):
-                  print(f"Found CAL file: {path}")
+
+          for path in set(cpu_files):
+              if not os.path.isfile(path):
+                  continue
+              with open(path, "r", errors="ignore") as f:
+                  txt = f.read()
+              orig = txt
+              if "exynos-acme.c" in path:
+                  txt = re.sub(
+                      r'(policy->cpuinfo\.max_freq\s*=\s*[^;]+;)',
+                      r'\1\n\tif (policy->cpuinfo.max_freq >= 2300000) policy->cpuinfo.max_freq = 2470000;\n\tif (policy->cpuinfo.max_freq >= 1650000 && policy->cpuinfo.max_freq < 2000000) policy->cpuinfo.max_freq = 1846000;',
+                      txt
+                  )
+                  txt = re.sub(
+                      r'(policy->max\s*=\s*[^;]+;)',
+                      r'\1\n\tif (policy->max >= 2300000) policy->max = 2470000;\n\tif (policy->max >= 1650000 && policy->max < 2000000) policy->max = 1846000;',
+                      txt
+                  )
+              txt = txt.replace("2314000", "2470000")
+              txt = txt.replace("1690000", "1846000")
+              if txt != orig:
+                  with open(path, "w") as f:
+                      f.write(txt)
+                  print(f"Patched CPU frequencies in {path}")
           EOF
 
       - name: Компиляция разогнанного ядра для Galaxy S8 (dreamlte)
@@ -88,10 +109,10 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
           sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/platform/11120000.ufs/by-name/BOOT|g' anykernel/anykernel.sh
           cd anykernel
-          zip -r9 ../S8-OC-703MHz-Kernel.zip * -x .git README.md *placeholder
+          zip -r9 ../S8-OC-2460-Kernel.zip * -x .git README.md *placeholder
 
       - name: Выгрузка готового ZIP-архива
         uses: actions/upload-artifact@v4
         with:
-          name: S8-OC-703MHz-Kernel
-          path: S8-OC-703MHz-Kernel.zip
+          name: S8-OC-2460-Kernel
+          path: S8-OC-2460-Kernel.zip
