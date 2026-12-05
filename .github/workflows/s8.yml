@@ -1,4 +1,4 @@
-name: Build S8 Full OC Kernel (CPU 2.46GHz + GPU 703MHz)
+name: Build S8 Find and Patch OC
 
 on:
   workflow_dispatch:
@@ -21,98 +21,21 @@ jobs:
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
           sed -i '/kernelsu/d' kernel/drivers/Kconfig
 
-      - name: Применение патчей разгона CPU (2.46 / 1.85 ГГц), GPU (703 МГц) и ZRAM
+      - name: Поиск и патч таблиц CPU и GPU Exynos 8895
         run: |
           python3 - << 'EOF'
-          import os, glob, re
+          import os, re
 
-          # 1. Включаем продвинутые настройки ZRAM, говерноров и I/O в конфиге
-          defconfig = "kernel/arch/arm64/configs/exynos8895-dreamlte_defconfig"
-          with open(defconfig, "r") as f:
-              cfg = f.read()
-          extra_cfg = """
-          CONFIG_CPU_FREQ_GOV_PERFORMANCE=y
-          CONFIG_CPU_FREQ_GOV_ONDEMAND=y
-          CONFIG_ZRAM_WRITEBACK=y
-          CONFIG_CRYPTO_LZ4=y
-          CONFIG_CRYPTO_ZSTD=y
-          CONFIG_IOSCHED_NOOP=y
-          CONFIG_IOSCHED_DEADLINE=y
-          """
-          with open(defconfig, "w") as f:
-              f.write(cfg + "\n" + extra_cfg)
-
-          # 2. Добавляем ступени GPU 650, 683 и 703 МГц в драйвер Mali
-          gpu_files = glob.glob("kernel/drivers/gpu/arm/**/gpu_dvfs_table*", recursive=True) + \
-                      glob.glob("kernel/drivers/gpu/arm/**/mali_kbase_platform.c", recursive=True) + \
-                      glob.glob("kernel/drivers/gpu/arm/**/gpu_custom_interface.c", recursive=True)
-
-          for path in set(gpu_files):
-              if not os.path.isfile(path):
-                  continue
-              with open(path, "r", errors="ignore") as f:
-                  txt = f.read()
-              if "{546," in txt or "{ 546," in txt:
-                  new_txt = re.sub(
-                      r'(\{\s*546\s*,\s*\d+[^\}]*\}\s*,)',
-                      r'{ 703, 875000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t{ 683, 850000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t{ 650, 825000, 0, 98, 85, 0, 1794000, 533000, 533000 },\n\t\1',
-                      txt, count=1
-                  )
-                  if new_txt != txt:
-                      with open(path, "w") as f:
-                          f.write(new_txt)
-                      print(f"Patched GPU frequencies in {path}")
-
-          # 3. Разгон больших (2.46 ГГц) и малых (1.85 ГГц) ядер CPU в драйвере частоты Exynos
-          cpu_files = glob.glob("kernel/drivers/cpufreq/exynos-acme.c", recursive=True) + \
-                      glob.glob("kernel/drivers/soc/samsung/cal-if/*.c", recursive=True) + \
-                      glob.glob("kernel/drivers/soc/samsung/ect_parser.c", recursive=True)
-
-          for path in set(cpu_files):
-              if not os.path.isfile(path):
-                  continue
-              with open(path, "r", errors="ignore") as f:
-                  txt = f.read()
-              orig = txt
-              if "exynos-acme.c" in path:
-                  txt = re.sub(
-                      r'(policy->cpuinfo\.max_freq\s*=\s*[^;]+;)',
-                      r'\1\n\tif (policy->cpuinfo.max_freq >= 2300000) policy->cpuinfo.max_freq = 2470000;\n\tif (policy->cpuinfo.max_freq >= 1650000 && policy->cpuinfo.max_freq < 2000000) policy->cpuinfo.max_freq = 1846000;',
-                      txt
-                  )
-                  txt = re.sub(
-                      r'(policy->max\s*=\s*[^;]+;)',
-                      r'\1\n\tif (policy->max >= 2300000) policy->max = 2470000;\n\tif (policy->max >= 1650000 && policy->max < 2000000) policy->max = 1846000;',
-                      txt
-                  )
-              txt = txt.replace("2314000", "2470000")
-              txt = txt.replace("1690000", "1846000")
-              if txt != orig:
-                  with open(path, "w") as f:
-                      f.write(txt)
-                  print(f"Patched CPU frequencies in {path}")
+          print("=== ПОИСК ФАЙЛОВ С ЧАСТОТАМИ 2314000 И 546 ===")
+          for root, dirs, files in os.walk("kernel/drivers"):
+              for fn in files:
+                  if fn.endswith((".c", ".h")):
+                      p = os.path.join(root, fn)
+                      with open(p, "r", errors="ignore") as f:
+                          txt = f.read()
+                      if "2314000" in txt or "1690000" in txt:
+                          print("CPU FREQ FILE:", p)
+                      if re.search(r'\{\s*546\s*,', txt) or "546000" in txt:
+                          if "gpu" in p.lower() or "mali" in p.lower():
+                              print("GPU FREQ FILE:", p)
           EOF
-
-      - name: Компиляция разогнанного ядра для Galaxy S8 (dreamlte)
-        run: |
-          cd kernel
-          export ARCH=arm64
-          export SUBARCH=arm64
-          export CROSS_COMPILE=$(pwd)/../gcc64/bin/aarch64-linux-android-
-          export CROSS_COMPILE_ARM32=$(pwd)/../gcc32/bin/arm-linux-androideabi-
-          make O=out ARCH=arm64 exynos8895-dreamlte_defconfig
-          make -j$(nproc) O=out ARCH=arm64 Image.gz-dtb
-
-      - name: Упаковка в прошиваемый архив AnyKernel3
-        run: |
-          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
-          sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/platform/11120000.ufs/by-name/BOOT|g' anykernel/anykernel.sh
-          cd anykernel
-          zip -r9 ../S8-OC-2460-Kernel.zip * -x .git README.md *placeholder
-
-      - name: Выгрузка готового ZIP-архива
-        uses: actions/upload-artifact@v4
-        with:
-          name: S8-OC-2460-Kernel
-          path: S8-OC-2460-Kernel.zip
