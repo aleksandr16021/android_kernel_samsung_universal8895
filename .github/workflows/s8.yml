@@ -1,4 +1,4 @@
-name: Build S8 Final OC (CPU 2.47GHz + GPU 683MHz)
+name: Build S8 Ultimate OC (CPU 2.47GHz + GPU 683MHz)
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
           with open(defconfig, "w") as f:
               f.write(cfg + "\n" + extra_cfg)
 
-          # 2. Открываем заводские ступени 572 и 683 МГц в gpu_exynos8895.c и поднимаем вольтаж 683 МГц до 850мВ
+          # 2. Разгон GPU до 683 МГц с поднятием вольтажа до 850мВ
           for path in glob.glob("kernel/drivers/gpu/arm/**/gpu_exynos8895.c", recursive=True):
               with open(path, "r", errors="ignore") as f:
                   txt = f.read()
@@ -57,23 +57,31 @@ jobs:
                       f.write(txt)
                   print(f"SUCCESS GPU 683MHz: {path}")
 
-          # 3. Подмена верхних частот CPU 2314000 -> 2470000 и 1690000 -> 1846000 прямо при чтении ECT/FVMAP
+          # 3. Точный перехват и разгон CPU до 2470 / 1846 МГц в fvmap.c (+25мВ вольтажа)
           fvmap = "kernel/drivers/soc/samsung/cal-if/fvmap.c"
-          if os.path.isfile(fvmap):
-              with open(fvmap, "r", errors="ignore") as f:
-                  txt = f.read()
-              txt_patched = re.sub(
-                  r'(rate\s*=\s*fv_table->table\[j\]\.rate;)',
-                  r'\1\n\t\t\tif (rate == 2314000) { rate = 2470000; volt += 25000; }\n\t\t\tif (rate == 1690000) { rate = 1846000; volt += 25000; }',
-                  txt
-              )
-              if txt_patched != txt:
-                  with open(fvmap, "w") as f:
-                      f.write(txt_patched)
-                  print("SUCCESS CPU 2470/1846MHz in fvmap.c")
-              else:
-                  print("WARNING: fvmap pattern not matched, printing fvmap.c tail:")
-                  print(txt[-1500:])
+          with open(fvmap, "r", errors="ignore") as f:
+              txt = f.read()
+
+          target = "new->table[j].volt = old->table[j].volt;"
+          patch = """new->table[j].volt = old->table[j].volt;
+          if (new->table[j].rate == 2314000) {
+              new->table[j].rate = 2470000;
+              new->table[j].volt += 25000;
+              old->table[j].rate = 2470000;
+              old->table[j].volt += 25000;
+          }
+          if (new->table[j].rate == 1690000) {
+              new->table[j].rate = 1846000;
+              new->table[j].volt += 25000;
+              old->table[j].rate = 1846000;
+              old->table[j].volt += 25000;
+          }"""
+
+          assert target in txt, "Target line not found in fvmap.c!"
+          txt = txt.replace(target, patch)
+          with open(fvmap, "w") as f:
+              f.write(txt)
+          print("SUCCESS CPU 2470/1846MHz (+25mV) in fvmap.c!")
           EOF
 
       - name: Компиляция финального ядра для Galaxy S8 (dreamlte)
@@ -92,10 +100,10 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
           sed -i 's|/dev/block/platform/omap/omap_hsmmc.0/by-name/boot|/dev/block/platform/11120000.ufs/by-name/BOOT|g' anykernel/anykernel.sh
           cd anykernel
-          zip -r9 ../S8-FinalOC-2470-683.zip * -x .git README.md *placeholder
+          zip -r9 ../S8-UltimateOC-2470-683.zip * -x .git README.md *placeholder
 
       - name: Выгрузка готового ZIP-архива
         uses: actions/upload-artifact@v4
         with:
-          name: S8-FinalOC-2470-683
-          path: S8-FinalOC-2470-683.zip
+          name: S8-UltimateOC-2470-683
+          path: S8-UltimateOC-2470-683.zip
